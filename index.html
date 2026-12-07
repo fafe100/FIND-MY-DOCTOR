@@ -34,11 +34,12 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/styles.css?v=20261206">
+    <link rel="stylesheet" href="assets/css/styles.css?v=20261207">
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..700&family=Inter:wght@400..800&display=swap" rel="stylesheet">
     <link href="https://api.fontshare.com/v2/css?f[]=roundo@400,500,600,700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/viewfinder.css?v=20261206">
-    <link rel="stylesheet" href="assets/css/modules.css?v=20261206">
+    <link rel="stylesheet" href="assets/css/viewfinder.css?v=20261207">
+    <link rel="stylesheet" href="assets/css/modules.css?v=20261207">
+    <link rel="stylesheet" href="assets/css/portal.css?v=20261207">
 
     <link rel="icon" type="image/svg+xml" href="assets/images/logo-vf-favicon.svg">
     <link rel="alternate icon" href="assets/images/logo.png">
@@ -281,11 +282,11 @@
         <div class="dm-teaser">
             <div class="dm-copy">
                 <h2 class="section-h2">See a referral go out in under a minute.</h2>
-                <p class="dm-lede">Send one yourself, in a simulated OSCAR referral screen.</p>
+                <p class="dm-lede">Send one yourself in a simulated OSCAR screen, then follow it through the clinic, the specialist&rsquo;s office and the patient&rsquo;s phone.</p>
                 <div class="dm-actions">
                     <a class="btn-primary dm-launch" href="#demo" data-open-demo>Launch the demo <span aria-hidden="true">&nearr;</span></a>
                     <ul class="dm-meta">
-                        <li>About 1 minute</li>
+                        <li>About 2 minutes</li>
                         <li>No sign-up</li>
                         <li>Fictional patient</li>
                     </ul>
@@ -308,21 +309,43 @@
             <div class="dm-body">
         <div class="demo-hdr">
             <h2 class="section-h2">Send a referral in a simulated OSCAR screen.</h2>
-            <p>Click <strong style="color:#fff">Submit Consultation Request</strong> and walk through a complete
-                referral in the Find My Doctor panel. All patient and specialist details are fictional.</p>
+            <p>Click <strong style="color:#fff">Submit Consultation Request</strong> and send a referral from the
+                Find My Doctor panel. Then follow it through the admin, doctor and specialist views, and watch the
+                patient&rsquo;s phone. All patient and specialist details are fictional.</p>
         </div>
+
+        <div class="px" id="px">
+        <div class="px-main">
+            <div class="px-tabs" role="tablist" aria-label="Demo views">
+                <button type="button" class="px-tab" role="tab" id="pxTab-oscar" data-px-tab="oscar" aria-controls="pxPanel-oscar" aria-selected="true">
+                    <span class="px-tab-k">Start here</span><span class="px-tab-t">OSCAR referral screen</span></button>
+                <button type="button" class="px-tab" role="tab" id="pxTab-admin" data-px-tab="admin" aria-controls="pxPanel-admin" aria-selected="false" tabindex="-1">
+                    <span class="px-tab-k">Clinic</span><span class="px-tab-t">Admin view</span><i class="px-tab-dot" hidden></i></button>
+                <button type="button" class="px-tab" role="tab" id="pxTab-doctor" data-px-tab="doctor" aria-controls="pxPanel-doctor" aria-selected="false" tabindex="-1">
+                    <span class="px-tab-k">Family doctor</span><span class="px-tab-t">Doctor view</span><i class="px-tab-dot" hidden></i></button>
+                <button type="button" class="px-tab" role="tab" id="pxTab-specialist" data-px-tab="specialist" aria-controls="pxPanel-specialist" aria-selected="false" tabindex="-1">
+                    <span class="px-tab-k">Receiving office</span><span class="px-tab-t">Specialist view</span><i class="px-tab-dot" hidden></i></button>
+            </div>
+            <div class="px-coach">
+                <p class="px-coach-txt" id="pxCoach" aria-live="polite"></p>
+                <button type="button" class="px-reset" data-px-act="reset">Reset demo</button>
+            </div>
+            <button type="button" class="px-mini" id="pxMini" hidden>
+                <span class="px-mini-k">Patient&rsquo;s phone</span>
+                <span class="px-mini-t" id="pxMiniTxt"></span>
+            </button>
 
         <div class="browser-wrap">
             <div class="browser-chrome">
                 <div class="b-dots"><span></span><span></span><span></span></div>
-                <div class="b-url"></div>
+                <div class="b-url" id="pxUrl"></div>
                 <button type="button" class="b-extpill" onclick="toggleExt()" aria-label="Open Find My Doctor panel">
                     <img src="assets/images/logo-mark.webp"
                         alt="FMD">Find My Doctor
                 </button>
             </div>
 
-            <div class="emr-body">
+            <div class="emr-body" id="pxPanel-oscar" role="tabpanel" aria-labelledby="pxTab-oscar">
                 <!-- OSCAR top nav bar -->
                 <div class="oscar-hdr">
                     <div class="oscar-logo-box">OSCAR</div>
@@ -414,7 +437,7 @@
                             <div class="oscar-form-row">
                                 <span class="ofl">Referring Practitioner:</span>
                                 <div class="ofi">
-                                    <select>
+                                    <select id="emrReferrer">
                                         <option>Hamidi, Jasleen</option>
                                         <option>Roughani, Nazanin</option>
                                         <option>Chan, Teffran</option>
@@ -893,6 +916,12 @@
                                     <div class="sent-sub" id="sentSub">Referral submitted to <strong>Dr.
                                             A. Chen</strong><br>EMR updated · Patient notification sent
                                     </div>
+                                    <div class="px-follow">
+                                        <div class="px-follow-k">Follow this referral</div>
+                                        <button type="button" data-px-go="admin">Admin view</button>
+                                        <button type="button" data-px-go="doctor">Doctor view</button>
+                                        <button type="button" data-px-go="specialist">Specialist view</button>
+                                    </div>
                                     <div class="sms-bubble">
                                         <div class="sms-from">Text to patient</div>
                                         <div class="sms-txt" id="smsTxt">
@@ -922,6 +951,34 @@
                     </div>
                 </div>
             </div>
+            <div class="px-app" id="pxPanel-admin" role="tabpanel" aria-labelledby="pxTab-admin" hidden></div>
+            <div class="px-app" id="pxPanel-doctor" role="tabpanel" aria-labelledby="pxTab-doctor" hidden></div>
+            <div class="px-app" id="pxPanel-specialist" role="tabpanel" aria-labelledby="pxTab-specialist" hidden></div>
+        </div>
+        </div>
+
+        <aside class="px-side" id="pxSide" aria-label="Patient's phone, simulated">
+            <div class="px-side-hd">
+                <span class="px-side-k">Patient&rsquo;s phone</span>
+                <span class="px-side-who" id="pxWho">Tyler Michaels</span>
+            </div>
+            <div class="px-phone">
+                <div class="px-ph-island" aria-hidden="true"></div>
+                <div class="px-ph-status" aria-hidden="true">
+                    <span data-px-phtime>9:41</span>
+                    <span class="px-ph-sig"><i></i><i></i><i></i><i></i><b>5G</b><em></em></span>
+                </div>
+                <div class="px-ph-hd">
+                    <span class="px-ph-av"><img src="assets/images/logo-mark.webp" alt=""></span>
+                    <span class="px-ph-name">Find My Doctor</span>
+                    <span class="px-ph-sub">Text message</span>
+                </div>
+                <div class="px-ph-thread" id="pxThread" role="log" aria-live="polite" aria-label="Texts to the patient"></div>
+                <div class="px-ph-input" aria-hidden="true"><span>Text message</span></div>
+                <div class="px-ph-home" aria-hidden="true"></div>
+            </div>
+            <p class="px-side-note">Every status change texts the patient. Simulated.</p>
+        </aside>
         </div>
 
 
@@ -1243,10 +1300,11 @@
     </footer>
 
 
-    <script src="assets/js/main.js?v=20261206" defer></script>
-<script src="assets/js/viewfinder.js?v=20261206" defer></script>
-<script src="assets/js/modules.js?v=20261206" defer></script>
-<script src="assets/js/hero-net.js?v=20261206" defer></script>
+    <script src="assets/js/main.js?v=20261207" defer></script>
+<script src="assets/js/viewfinder.js?v=20261207" defer></script>
+<script src="assets/js/modules.js?v=20261207" defer></script>
+<script src="assets/js/portal.js?v=20261207" defer></script>
+<script src="assets/js/hero-net.js?v=20261207" defer></script>
 
 </body>
 

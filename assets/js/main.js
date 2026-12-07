@@ -1742,6 +1742,10 @@ function selectDocFromDir(s) {
 
         setSteps(4);
         showView('vSent');
+        // The admin, doctor and specialist views and the patient's phone (portal.js) pick the referral up here.
+        document.dispatchEvent(new CustomEvent('fmd:referral-sent', {
+            detail: {specialist: s, alternates: (_confirmFrom === 'vManual' ? _lastManualMatches : _lastMatches) || []}
+        }));
     }, 1400);
 }
 

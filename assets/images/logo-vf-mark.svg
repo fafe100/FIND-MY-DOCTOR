@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="52 22 300 476" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Find My Doctor stethoscope, redrawn for the viewfinder theme: white with the site accent -->
+  <g fill="#00A3D7">
+    <ellipse cx="152" cy="46" rx="20" ry="12" transform="rotate(-12 152 46)"/>
+    <ellipse cx="220" cy="46" rx="20" ry="12" transform="rotate(12 220 46)"/>
+  </g>
+  <path stroke="#00A3D7" stroke-width="17" d="M134 54C102 64 84 98 84 140V176M238 54C270 64 288 98 288 140V176"/>
+  <path stroke="#FFFFFF" stroke-width="10" d="M66 190H140L156 122L178 246L198 160L211 190H304"/>
+  <path stroke="#FFFFFF" stroke-width="23" d="M98 210C102 262 140 290 186 290C232 290 270 262 274 210"/>
+  <path stroke="#FFFFFF" stroke-width="22" d="M186 290V410C186 455 220 482 258 482C300 482 330 450 330 410C330 372 300 344 262 344"/>
+  <circle cx="260" cy="410" r="34" stroke="#00A3D7" stroke-width="12"/>
+  <circle cx="260" cy="410" r="11" fill="#00A3D7"/>
+</svg>

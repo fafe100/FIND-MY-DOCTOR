@@ -1,58 +1,250 @@
-async function handleContactSubmit(e) {
-    e.preventDefault();
-    const form = document.getElementById('contactForm');
-    const status = document.getElementById('cf-status');
-    const btn = form.querySelector('button[type="submit"]');
+// ── Contact form ──
+// Set FORM_ENDPOINT to a Formspree URL (https://formspree.io/f/xxxxxxx) to submit
+// in-page. While it is empty, the form opens a pre-filled email instead.
+const FORM_ENDPOINT = '';
+const CONTACT_EMAIL = 'info@findmydr.ca';
+const SUBMIT_TIMEOUT_MS = 15000;
 
-    // mirror email into hidden replyto field
-    document.getElementById('cf-email-hidden').value = document.getElementById('cf-email').value;
+const AUDIENCES = {
+    investor: {subject: 'Investor inquiry', org: 'Firm or fund', orgRequired: false, msg: 'What would you like to discuss?'},
+    partner: {subject: 'Partnership inquiry', org: 'Organization', orgRequired: true, msg: 'What kind of partnership do you have in mind?'},
+    clinic: {subject: 'Clinic early access', org: 'Clinic name', orgRequired: true, msg: 'Anything we should know about your referral workflow?'}
+};
+
+const FIELD_ERRORS = {
+    audience: 'Choose who you’re reaching out as.',
+    name: 'Enter your name.',
+    email: 'Enter an email address, like name@example.com.',
+    organization: 'Enter the name of your organization.',
+    clinic_location: 'Enter the city your clinic is in.',
+    num_physicians: 'Enter a whole number from 1 to 999.',
+    emr_system: 'Choose your EMR, or pick Other.'
+};
+
+function cfAudience(form) {
+    const checked = form.querySelector('input[name="audience"]:checked');
+    return checked ? checked.value : null;
+}
+
+function cfSetError(form, name, message) {
+    const field = name === 'audience' ? form.querySelector('.cf-aud') : form.elements[name];
+    const errId = name === 'audience' ? 'cf-audience-err' : field.getAttribute('aria-describedby');
+    const err = document.getElementById(errId);
+    if (message) {
+        err.textContent = message;
+        err.hidden = false;
+        if (name === 'audience') field.classList.add('is-invalid');
+        else field.setAttribute('aria-invalid', 'true');
+    } else {
+        err.textContent = '';
+        err.hidden = true;
+        if (name === 'audience') field.classList.remove('is-invalid');
+        else field.removeAttribute('aria-invalid');
+    }
+}
+
+function cfApplyAudience(form) {
+    const aud = AUDIENCES[cfAudience(form)];
+    const clinic = document.getElementById('cf-clinic');
+    const isClinic = cfAudience(form) === 'clinic';
+    clinic.hidden = !isClinic;
+    // Disabled fields are skipped by validation and left out of the submission.
+    clinic.querySelectorAll('input, select').forEach(el => {
+        el.disabled = !isClinic;
+        if (!isClinic) cfSetError(form, el.name, '');
+    });
+    if (!aud) return;
+    const org = form.elements.organization;
+    document.getElementById('cf-org-label').textContent = aud.org;
+    document.getElementById('cf-org-opt').hidden = aud.orgRequired;
+    org.required = aud.orgRequired;
+    if (!aud.orgRequired) cfSetError(form, 'organization', '');
+    document.getElementById('cf-msg-label').textContent = aud.msg;
+}
+
+function cfValidate(form) {
+    const invalid = [];
+    if (!cfAudience(form)) invalid.push('audience');
+    ['name', 'email', 'organization', 'clinic_location', 'num_physicians', 'emr_system'].forEach(name => {
+        const el = form.elements[name];
+        if (el.disabled) return;
+        if (el.value.trim() === '' && el.required) el.value = '';
+        if (!el.checkValidity()) invalid.push(name);
+    });
+    ['audience', 'name', 'email', 'organization', 'clinic_location', 'num_physicians', 'emr_system']
+        .forEach(name => cfSetError(form, name, invalid.includes(name) ? FIELD_ERRORS[name] : ''));
+    return invalid;
+}
+
+function cfComposeEmail(form) {
+    const aud = AUDIENCES[cfAudience(form)];
+    const v = name => (form.elements[name] && !form.elements[name].disabled ? form.elements[name].value.trim() : '');
+    const lines = [
+        'Name: ' + v('name'),
+        'Email: ' + v('email'),
+        v('organization') ? aud.org + ': ' + v('organization') : '',
+        v('clinic_location') ? 'City: ' + v('clinic_location') : '',
+        v('num_physicians') ? 'Physicians: ' + v('num_physicians') : '',
+        v('emr_system') ? 'EMR: ' + v('emr_system') : '',
+        v('message') ? '\n' + v('message') : ''
+    ].filter(Boolean);
+    return {
+        subject: 'Find My Doctor: ' + aud.subject + ' from ' + v('name'),
+        body: lines.join('\n')
+    };
+}
+
+function cfShowStatus(form, kind, html) {
+    const status = document.getElementById('cf-status');
+    status.className = 'cf-status is-' + kind;
+    status.innerHTML = html;
+    status.hidden = false;
+    status.focus({preventScroll: true});
+    status.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+}
+
+function cfOpenEmail(form) {
+    const mail = cfComposeEmail(form);
+    window.location.href = 'mailto:' + CONTACT_EMAIL +
+        '?subject=' + encodeURIComponent(mail.subject) +
+        '&body=' + encodeURIComponent(mail.body);
+    cfShowStatus(form, 'info',
+        '<p><strong>Your email app should now be open with this message filled in.</strong> Press Send there to reach us.</p>' +
+        '<p>Nothing opened? Copy the message and send it to <a href="mailto:' + CONTACT_EMAIL + '">' + CONTACT_EMAIL + '</a>.</p>' +
+        '<button type="button" class="cf-link-btn" data-cf-copy>Copy message</button>');
+}
+
+async function cfCopy(form, btn) {
+    const mail = cfComposeEmail(form);
+    const text = 'To: ' + CONTACT_EMAIL + '\nSubject: ' + mail.subject + '\n\n' + mail.body;
+    try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = 'Copied';
+    } catch {
+        // Clipboard blocked: fall back to a selectable copy of the text.
+        const pre = document.createElement('textarea');
+        pre.className = 'cf-input cf-textarea cf-copy-box';
+        pre.readOnly = true;
+        pre.value = text;
+        pre.setAttribute('aria-label', 'Your message, ready to copy');
+        btn.replaceWith(pre);
+        pre.focus();
+        pre.select();
+    }
+}
+
+async function cfPost(form, btn) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SUBMIT_TIMEOUT_MS);
+    const data = new FormData(form);
+    data.append('_subject', cfComposeEmail(form).subject);
+    data.append('_replyto', form.elements.email.value.trim());
 
     btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
     btn.textContent = 'Sending…';
-
     try {
-        const res = await fetch(form.action, {
+        const res = await fetch(FORM_ENDPOINT, {
             method: 'POST',
-            body: new FormData(form),
-            headers: {'Accept': 'application/json'}
+            body: data,
+            headers: {'Accept': 'application/json'},
+            signal: controller.signal
         });
-
         if (res.ok) {
-            form.reset();
-            btn.style.display = 'none';
-            status.style.display = 'block';
-            status.style.background = 'rgba(41,171,226,0.12)';
-            status.style.border = '1px solid rgba(41,171,226,0.3)';
-            status.style.color = 'var(--sky)';
-            status.textContent = '✓ Message sent — we\'ll be in touch shortly.';
-        } else {
-            throw new Error('Server error');
+            form.querySelectorAll('.cf-aud, .cf-row, .cf-field, .cf-clinic, .cf-actions').forEach(el => el.hidden = true);
+            cfShowStatus(form, 'success',
+                '<p><strong>Thanks, your message is on its way.</strong> We’ll reply to ' +
+                escapeHtml(form.elements.email.value.trim()) + '.</p>');
+            return;
         }
-    } catch {
+        const reason = res.status === 429
+            ? 'We’re receiving a lot of messages right now. Please wait a minute and try again.'
+            : res.status >= 400 && res.status < 500
+                ? 'The message couldn’t be accepted. Check your details and try again.'
+                : 'Our form service isn’t responding.';
+        cfShowError(form, reason);
+    } catch (err) {
+        cfShowError(form, err.name === 'AbortError'
+            ? 'Sending took too long, so we stopped. Your connection may be slow.'
+            : 'We couldn’t reach our form service. Check your connection.');
+    } finally {
+        clearTimeout(timer);
         btn.disabled = false;
-        btn.textContent = 'Send Message →';
-        status.style.display = 'block';
-        status.style.background = 'rgba(220,50,50,0.1)';
-        status.style.border = '1px solid rgba(220,50,50,0.3)';
-        status.style.color = '#f87171';
-        status.textContent = 'Something went wrong — please email us directly at info@findmydr.ca';
+        btn.removeAttribute('aria-busy');
+        btn.textContent = 'Send message';
     }
 }
 
+function cfShowError(form, reason) {
+    cfShowStatus(form, 'error',
+        '<p><strong>Your message wasn’t sent.</strong> ' + reason + ' Everything you typed is still here.</p>' +
+        '<p><button type="button" class="cf-link-btn" data-cf-retry>Try again</button> or ' +
+        '<button type="button" class="cf-link-btn" data-cf-email>send it by email instead</button>.</p>');
+}
+
+function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
+function handleContactSubmit(e) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const btn = document.getElementById('cf-submit');
+    if (btn.disabled) return;
+    const invalid = cfValidate(form);
+    if (invalid.length) {
+        const first = invalid[0] === 'audience'
+            ? form.querySelector('input[name="audience"]')
+            : form.elements[invalid[0]];
+        first.focus();
+        return;
+    }
+    if (FORM_ENDPOINT) cfPost(form, btn);
+    else cfOpenEmail(form);
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('contactForm');
+    if (!form) return;
+    const msg = form.elements.message;
+    const count = document.getElementById('cf-msg-count');
+    const fmt = new Intl.NumberFormat();
+
+    form.addEventListener('submit', handleContactSubmit);
+    form.addEventListener('change', e => {
+        if (e.target.name === 'audience') {
+            cfSetError(form, 'audience', '');
+            cfApplyAudience(form);
+        }
+    });
+    // Clear a field's error as soon as it becomes valid again.
+    form.addEventListener('input', e => {
+        const el = e.target;
+        if (el.getAttribute('aria-invalid') === 'true' && el.checkValidity()) cfSetError(form, el.name, '');
+        if (el === msg) {
+            const left = msg.maxLength - msg.value.length;
+            count.textContent = left <= 200
+                ? fmt.format(left) + ' characters left'
+                : 'Up to ' + fmt.format(msg.maxLength) + ' characters';
+        }
+    });
+    form.addEventListener('click', e => {
+        if (e.target.matches('[data-cf-copy]')) cfCopy(form, e.target);
+        if (e.target.matches('[data-cf-retry]')) form.requestSubmit();
+        if (e.target.matches('[data-cf-email]')) cfOpenEmail(form);
+    });
+    cfApplyAudience(form);
+});
+
+
+function setDrawer(open) {
+    document.getElementById('mobileDrawer').classList.toggle('open', open);
+    var btn = document.getElementById('hamburgerBtn');
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
 
 function toggleDrawer() {
-    var d = document.getElementById('mobileDrawer');
-    if (d.classList.contains('open')) {
-        d.classList.remove('open');
-    } else {
-        d.classList.add('open');
-    }
-}
-
-function goTo(page) {
-    document.getElementById('mobileDrawer').classList.remove('open');
-    showPage(page);
-    return false;
+    setDrawer(!document.getElementById('mobileDrawer').classList.contains('open'));
 }
 
 // Attach hamburger events after DOM ready
@@ -70,26 +262,63 @@ document.addEventListener('DOMContentLoaded', function () {
             toggleDrawer();
         });
     }
-    // Drawer links
-    var links = document.querySelectorAll('#mobileDrawer a');
-    links.forEach(function (a) {
-        a.addEventListener('click', function (e) {
-            e.preventDefault();
-            var page = this.getAttribute('data-page');
-            goTo(page);
-        });
-        a.addEventListener('touchend', function (e) {
-            e.preventDefault();
-            var page = this.getAttribute('data-page');
-            goTo(page);
+    // Drawer links are plain anchors; just close the drawer as they navigate.
+    document.querySelectorAll('#mobileDrawer a').forEach(function (a) {
+        a.addEventListener('click', function () {
+            setDrawer(false);
         });
     });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') setDrawer(false);
+    });
+    trackSections();
 });
 
 function syncHamburger() {
-    if (window.innerWidth > 900) {
-        document.getElementById('mobileDrawer').classList.remove('open');
-    }
+    if (window.innerWidth > 900) setDrawer(false);
+    syncNavHeight();
+}
+
+// Anchored sections and the hero size themselves against the sticky nav.
+function syncNavHeight() {
+    var nav = document.querySelector('.nav');
+    if (nav) document.documentElement.style.setProperty('--nav-h', nav.offsetHeight + 'px');
+}
+
+syncNavHeight();
+
+// Going back to the bare URL has no anchor to jump to, so return to the top.
+window.addEventListener('hashchange', function () {
+    if (!location.hash) window.scrollTo({top: 0, behavior: 'smooth'});
+});
+
+// Highlight the nav link for the section currently in view.
+function trackSections() {
+    var links = document.querySelectorAll('.nav-links a[href^="#"], #mobileDrawer a[href^="#"]');
+    var sections = Array.prototype.map.call(document.querySelectorAll('.nav-links a[href^="#"]'), function (a) {
+        return document.getElementById(a.getAttribute('href').slice(1));
+    }).filter(Boolean);
+    if (!sections.length || !('IntersectionObserver' in window)) return;
+
+    var visible = new Map();
+    var observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            visible.set(en.target.id, en.isIntersecting ? en.intersectionRatio : 0);
+        });
+        // The topmost section that is meaningfully on screen wins.
+        var current = sections.find(function (s) {
+            return (visible.get(s.id) || 0) > 0;
+        });
+        if (!current) return;
+        links.forEach(function (a) {
+            var on = a.getAttribute('href') === '#' + current.id;
+            a.classList.toggle('active', on);
+            if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+        });
+    }, {rootMargin: '-45% 0px -50% 0px', threshold: [0, 0.01]});
+    sections.forEach(function (s) {
+        observer.observe(s);
+    });
 }
 
 window.addEventListener('resize', syncHamburger);
@@ -102,18 +331,10 @@ function setSteps(a) {
     });
 }
 
-// Page switcher — show one page at a time
+// Scroll to a section by its old page name (kept for any inline callers).
 function showPage(pageName) {
-    // Update sections
-    document.querySelectorAll('section[data-page]').forEach(s => {
-        s.classList.toggle('active', s.dataset.page === pageName);
-    });
-    // Update nav active state
-    document.querySelectorAll('.nav-links a[data-nav]').forEach(a => {
-        a.classList.toggle('active', a.dataset.nav === pageName);
-    });
-    // Scroll to top
-    window.scrollTo({top: 0, behavior: 'instant'});
+    const section = document.querySelector('section[data-page="' + pageName + '"]');
+    if (section) section.scrollIntoView({behavior: 'smooth', block: 'start'});
 }
 
 // Pillar click — toggle active state on click, only one active at a time
@@ -128,44 +349,65 @@ document.addEventListener('click', function (e) {
 });
 setSteps(1);
 
-// Force background video playback (handles browsers that block autoplay)
+// Background video: only on wider screens, never when the visitor prefers reduced
+// motion or is saving data, and always with a pause control (WCAG 2.2.2).
 (function () {
     var v = document.getElementById("p1BgVideo");
-    if (!v) return;
-    v.muted = true;
-    v.playsInline = true;
-    v.defaultMuted = true;
-    v.setAttribute("muted", "");
-    var tryPlay = function () {
-        var p = v.play();
-        if (p !== undefined) {
-            p.catch(function () {
-                // If still blocked, attempt on first user interaction
-                var resume = function () {
-                    v.play().catch(function () {
-                    });
-                    document.removeEventListener("click", resume);
-                    document.removeEventListener("touchstart", resume);
-                    document.removeEventListener("keydown", resume);
-                    document.removeEventListener("scroll", resume);
-                };
-                document.addEventListener("click", resume, {once: true});
-                document.addEventListener("touchstart", resume, {once: true});
-                document.addEventListener("keydown", resume, {once: true});
-                document.addEventListener("scroll", resume, {once: true});
-            });
-        }
-    };
-    if (v.readyState >= 2) {
-        tryPlay();
-    } else {
-        v.addEventListener("loadeddata", tryPlay, {once: true});
-        v.addEventListener("canplay", tryPlay, {once: true});
+    var btn = document.getElementById("p1VideoToggle");
+    if (!v || !btn) return;
+    var wide = window.matchMedia("(min-width: 761px)");
+    var calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    var saveData = navigator.connection && navigator.connection.saveData;
+    var label = btn.querySelector("span");
+    var PAUSE_ICON = '<path d="M5 3.5v9M11 3.5v9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+    var PLAY_ICON = '<path d="M5 3.2v9.6L12.5 8z" fill="currentColor"/>';
+
+    function userPaused() {
+        try { return localStorage.getItem("fmdVideoPaused") === "1"; } catch (e) { return false; }
     }
-    // Retry once after window load in case the source was slow to negotiate
-    window.addEventListener("load", function () {
-        setTimeout(tryPlay, 200);
+
+    function remember(paused) {
+        try { localStorage.setItem("fmdVideoPaused", paused ? "1" : "0"); } catch (e) { /* storage blocked */ }
+    }
+
+    function render() {
+        var playing = !v.paused;
+        label.textContent = playing ? "Pause video" : "Play video";
+        btn.querySelector("svg").innerHTML = playing ? PAUSE_ICON : PLAY_ICON;
+    }
+
+    function allowed() {
+        return wide.matches && !calm.matches && !saveData;
+    }
+
+    function sync() {
+        btn.hidden = !allowed();
+        if (allowed() && !userPaused()) {
+            v.preload = "auto";
+            var p = v.play();
+            if (p && p.catch) p.catch(function () { render(); });
+        } else {
+            v.pause();
+        }
+        render();
+    }
+
+    btn.addEventListener("click", function () {
+        if (v.paused) {
+            remember(false);
+            v.preload = "auto";
+            v.play().catch(function () {});
+        } else {
+            remember(true);
+            v.pause();
+        }
     });
+    v.addEventListener("play", render);
+    v.addEventListener("pause", render);
+    [wide, calm].forEach(function (mq) {
+        if (mq.addEventListener) mq.addEventListener("change", sync); else mq.addListener(sync);
+    });
+    sync();
 })();
 
 let extOpen = false;
@@ -173,10 +415,18 @@ let extOpen = false;
 function toggleExt() {
     extOpen = !extOpen;
     const p = document.getElementById("extPanel"), f = document.getElementById("extFab");
+    f.setAttribute("aria-expanded", extOpen ? "true" : "false");
     if (extOpen) {
         p.classList.add("visible");
         f.classList.add("open");
         document.getElementById("fabBadge").style.display = "none";
+        // The panel docks at the bottom of the mock; bring it on screen if it opened out of view.
+        if (!window.matchMedia('(max-width: 760px)').matches) {
+            const r = p.getBoundingClientRect();
+            if (r.bottom > window.innerHeight || r.top < 0) {
+                p.scrollIntoView({block: 'end', behavior: 'smooth'});
+            }
+        }
     } else {
         p.classList.remove("visible");
         f.classList.remove("open");
@@ -187,16 +437,189 @@ function closeExt() {
     extOpen = false;
     document.getElementById("extPanel").classList.remove("visible");
     document.getElementById("extFab").classList.remove("open");
+    document.getElementById("extFab").setAttribute("aria-expanded", "false");
 }
 
 function showView(id) {
     document.querySelectorAll(".ep-view").forEach(v => v.classList.remove("active"));
     document.getElementById(id).classList.add("active");
+    // On phones the panel sits below the form; bring each new step into view.
+    if (window.matchMedia('(max-width: 760px)').matches) {
+        const panel = document.getElementById('extPanel');
+        const top = panel.getBoundingClientRect().top;
+        const navH = document.querySelector('.nav').offsetHeight;
+        if (Math.abs(top - (navH + 12)) > 24) {
+            window.scrollTo({top: window.scrollY + top - navH - 12, behavior: 'smooth'});
+        }
+    }
 }
 
 function openAndMatch() {
     if (!extOpen) toggleExt();
-    setTimeout(runMatch, 400);
+    setTimeout(runCheck, 400);
+}
+
+// ── PRE-SEND CHECK ──────────────────────────────────────────────
+const SAMPLE_HISTORY = 'Fitzpatrick type II. Mole first noticed ~8 months ago, enlarging over 3 months. ' +
+    'Family history: father had melanoma at 62. No immunosuppression. Photo attached in eChart.';
+
+function referralChecks() {
+    const val = id => (document.getElementById(id) || {}).value || '';
+    const service = val('emrSpec');
+    const reason = val('emrReason').trim();
+    const clinical = val('emrClinical').trim();
+    const phone = demoPatientPhone();
+    return [
+        {
+            ok: !!service,
+            pass: 'Service selected: ' + service,
+            fail: 'No Service selected.',
+            field: 'emrSpec'
+        },
+        {
+            ok: reason.length >= 30,
+            pass: 'Reason for Consultation describes the problem',
+            fail: 'Reason for Consultation is too short for the specialist to triage.',
+            field: 'emrReason'
+        },
+        {
+            ok: clinical.length > 0,
+            pass: 'Pertinent clinical information included',
+            fail: 'Pertinent clinical information is empty. ' + (service || 'Specialist') +
+                ' offices usually ask for relevant history before accepting a referral.',
+            field: 'emrClinical',
+            sample: SAMPLE_HISTORY
+        },
+        {
+            ok: !!phone,
+            pass: 'Patient phone on file for the SMS update',
+            fail: 'No patient phone number, so the patient can’t be texted.',
+            field: null
+        }
+    ];
+}
+
+const CHK_ICON_OK = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CHK_ICON_FAIL = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3.5v5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="12" r="1.1" fill="currentColor"/></svg>';
+
+function demoPatientPhone() {
+    const row = [...document.querySelectorAll('.pt-field')]
+        .find(r => /Tel\.No\./.test(r.textContent));
+    const v = row && row.querySelector('.pfv');
+    return v ? v.textContent.trim() : '';
+}
+
+function renderChecks() {
+    const checks = referralChecks();
+    const failed = checks.filter(c => !c.ok);
+    const ttl = document.getElementById('chkTtl');
+    ttl.textContent = failed.length === 0
+        ? 'Referral is ready to match'
+        : failed.length === 1 ? '1 thing to fix before sending' : failed.length + ' things to fix before sending';
+
+    document.getElementById('chkList').innerHTML = checks.map((c, i) => `
+        <li class="chk-item ${c.ok ? 'is-ok' : 'is-fail'}">
+          <span class="chk-mark" aria-hidden="true">${c.ok ? CHK_ICON_OK : CHK_ICON_FAIL}</span>
+          <div class="chk-body">
+            <span class="sr-only">${c.ok ? 'Passed: ' : 'Needs attention: '}</span>${c.ok ? c.pass : c.fail}
+            ${!c.ok && (c.field || c.sample) ? `<div class="chk-fixes">
+              ${c.field ? `<button type="button" class="chk-link" onclick="goToField('${c.field}')">Go to field</button>` : ''}
+              ${c.sample ? `<button type="button" class="chk-link" onclick="fillSample(${i})">Add sample history</button>` : ''}
+            </div>` : ''}
+          </div>
+        </li>`).join('');
+
+    document.getElementById('chkActions').innerHTML = failed.length === 0
+        ? '<button class="search-now-btn" onclick="runMatch()">Find specialists</button>'
+        : '<button class="search-now-btn" onclick="renderChecks()">Check again</button>' +
+          '<button type="button" class="chk-skip" onclick="runMatch()">Continue anyway</button>';
+    return failed.length;
+}
+
+function runCheck() {
+    setSteps(1);
+    showView('vCheck');
+    const ttl = document.getElementById('chkTtl');
+    ttl.textContent = 'Checking referral…';
+    document.getElementById('chkList').innerHTML = '';
+    document.getElementById('chkActions').innerHTML = '';
+    setTimeout(() => {
+        renderChecks();
+        ttl.focus({preventScroll: true});
+    }, 700);
+}
+
+function goToField(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({block: 'center', behavior: 'smooth'});
+    el.classList.remove('chk-flash');
+    void el.offsetWidth; // restart the highlight animation
+    el.classList.add('chk-flash');
+    el.focus({preventScroll: true});
+}
+
+function fillSample(i) {
+    const c = referralChecks()[i];
+    const el = document.getElementById(c.field);
+    if (!el) return;
+    el.value = c.sample;
+    el.classList.remove('chk-flash');
+    void el.offsetWidth;
+    el.classList.add('chk-flash');
+    renderChecks();
+}
+
+// Re-run the check live while the clinician fixes fields.
+document.addEventListener('input', e => {
+    if (!['emrReason', 'emrClinical'].includes(e.target.id)) return;
+    if (document.getElementById('vCheck').classList.contains('active')) renderChecks();
+});
+document.addEventListener('change', e => {
+    if (e.target.id !== 'emrSpec') return;
+    if (document.getElementById('vCheck').classList.contains('active')) renderChecks();
+});
+
+// ── CONFIRM BEFORE SENDING ──────────────────────────────────────
+let _confirmSpecialist = null;
+let _confirmFrom = 'vResults';
+
+function showConfirm(s, from) {
+    _confirmSpecialist = s;
+    _confirmFrom = from || 'vResults';
+    const sub = (s.specialty ? s.specialty.split(':')[0] : s.category) || s.category || '';
+    const urgency = (document.getElementById('emrUrgency') || {}).value || 'Non-Urgent';
+    const reason = ((document.getElementById('emrReason') || {}).value || '').trim();
+    const phone = demoPatientPhone();
+    const rows = [
+        ['To', s.name + '<br><span class="cfm-muted">' + sub + '</span>'],
+        ['Sent by', s.fax ? 'Fax to ' + s.fax : (s.phone ? 'Phone ' + s.phone : 'See directory')],
+        ['Patient', 'Tyler Michaels, M 46'],
+        ['Urgency', urgency],
+        ['Reason', reason.length > 90 ? reason.slice(0, 90).trim() + '…' : reason || 'Not entered'],
+        ['Patient update', phone ? 'Text to ' + phone + ' once sent' : 'No phone on file']
+    ];
+    document.getElementById('cfmList').innerHTML = rows
+        .map(([k, v]) => '<div class="cfm-row"><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('');
+    const btn = document.getElementById('cfmSend');
+    btn.disabled = false;
+    btn.textContent = 'Send referral';
+    setSteps(3);
+    showView('vConfirm');
+    document.getElementById('cfmTtl').focus({preventScroll: true});
+}
+
+function sendConfirmed() {
+    const btn = document.getElementById('cfmSend');
+    if (btn.disabled || !_confirmSpecialist) return;
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    selectDocFromDir(_confirmSpecialist);
+}
+
+function backToMatches() {
+    setSteps(2);
+    showView(_confirmFrom);
 }
 
 function selectDoc(evt, name, sub, wait, dist, fax) {
@@ -226,23 +649,14 @@ function doManual() {
         if (matches && matches.length > 0) {
             cardsDiv.innerHTML = matches.map((s, i) => {
                 const isBest = i === 0;
-                const waitLabel = s.wait ? '⏱ ' + s.wait : '⏱ Contact clinic';
-                const cityLabel = '📍 ' + (s.city || 'BC');
-                const faxLabel = s.fax ? '📠 ' + s.fax : (s.phone ? '📞 ' + s.phone : '');
                 const subSpec = (s.specialty ? s.specialty.split(':')[0] : s.category) || s.category;
 
                 return `<div class="spec-card${isBest ? ' best' : ''}">
-            ${isBest ? '<div class="best-badge spec-rec">⭐ Recommended</div>' : ''}
+            ${isBest ? '<div class="best-badge spec-rec">Recommended</div>' : ''}
             <div class="scard-name spec-name">${s.name}</div>
             <div class="scard-sub spec-sub">${subSpec}</div>
-            ${s.interested ? '<div style="font-size:0.63rem;color:var(--muted);margin-bottom:0.35rem;">' + s.interested.substring(0, 80) + '</div>' : ''}
-            <div class="scard-meta spec-meta">
-              <span class="${isBest ? 'cg' : 'ca'}">${waitLabel}</span>
-              <span class="${isBest ? 'cg' : 'ca'}">${cityLabel}</span>
-              ${faxLabel ? '<span class="cm">' + faxLabel + '</span>' : ''}
-            </div>
-            ${s.hours ? '<div style="font-size:0.62rem;color:var(--muted);margin-top:0.25rem;">🕐 ' + s.hours + '</div>' : ''}
-            <button style="margin-bottom: 1rem" class="sel-btn ${isBest ? 'sel-best' : 'sel-std'}" onclick="selectDocFromManual(${i})">Select &amp; Send Referral →</button>
+            ${reasonsHtml(s, false, (document.getElementById('emrReason') || {}).value)}
+            <button style="margin-bottom: 1rem" class="sel-btn ${isBest ? 'sel-best' : 'sel-std'}" onclick="selectDocFromManual(${i})">Review referral</button>
           </div>`;
             }).join('');
 
@@ -250,11 +664,11 @@ function doManual() {
             // Show no match message
             cardsDiv.innerHTML = '<div style="padding:1rem;text-align:center;font-size:0.8rem;color:var(--muted);">No specialists found in the BC directory for this specialty. See AI search below ...</div>' +
                 `<div class="spec-card best">
-            <div class="best-badge spec-rec">⭐ AI Searched</div>
+            <div class="best-badge spec-rec">From directory search</div>
             <div class="scard-name spec-name">Dr. Sarah Kim</div>
             <div class="scard-sub spec-sub">dermatology</div>
             <div class="scard-meta spec-meta">
-              <span class="cg">⏱ Contact clinic</span>
+              <span class="cg">⏱ Wait time not listed</span>
               <span class="'cg'">📍Vancouver</span>
               <span class="cm">📞 778-883-2696</span>
             </div>
@@ -1216,6 +1630,33 @@ function findMatches(oscarSpecialty, reasonText) {
 let _lastMatches = [];
 let _lastManualMatches = [];
 
+// Plain-language reasons for a match, built only from that specialist's record.
+function matchReasons(s, reasonText) {
+    const out = [];
+    const generic = ['skin', 'left', 'right', 'prior', 'history', 'pending', 'specialist', 'assessment', 'criteria', 'positive', 'deferred'];
+    const reasonWords = (reasonText || '').toLowerCase().split(/[^a-z]+/)
+        .filter(w => w.length > 3 && !generic.includes(w));
+    // Split lists on commas/semicolons, but not inside parentheses.
+    const segments = str => (str || '').split(/[,;](?![^(]*\))/)
+        .map(x => x.replace(/\*\*.*$/, '').trim()).filter(Boolean);
+    const focus = segments(s.interested + ', ' + s.accepts)
+        .filter(seg => reasonWords.some(w => seg.toLowerCase().includes(w)));
+    if (focus.length) out.push({text: 'Sees: ' + focus.slice(0, 2).join(', ').toLowerCase()});
+    out.push({text: s.wait ? 'Wait: ' + s.wait : 'Wait time not listed'});
+    const d = cityDistanceBucket(s.city);
+    out.push({text: (s.city || 'BC') + (d <= 1 ? ', same city as the clinic' : d <= 2 ? ', next to Vancouver' : '')});
+    if (s.virtual) out.push({text: 'Offers virtual visits'});
+    const excluded = segments(s.does_not);
+    if (excluded.length) out.push({text: 'Doesn’t see: ' + excluded.slice(0, 2).join(', ').toLowerCase(), warn: true});
+    return out;
+}
+
+function reasonsHtml(s, isBest, reasonText) {
+    return '<div class="why"><div class="why-ttl">' + (isBest ? 'Why it’s recommended' : 'Match details') + '</div><ul>' +
+        matchReasons(s, reasonText).map(r => '<li' + (r.warn ? ' class="why-warn"' : '') + '>' + r.text + '</li>').join('') +
+        '</ul></div>';
+}
+
 function renderMatchCards(matches, specialty) {
     _lastMatches = matches;
     const container = document.getElementById('vResults');
@@ -1234,23 +1675,14 @@ function renderMatchCards(matches, specialty) {
 
     cardsDiv.innerHTML = matches.map((s, i) => {
         const isBest = i === 0;
-        const waitLabel = s.wait ? '⏱ ' + s.wait : '⏱ Contact clinic';
-        const cityLabel = '📍 ' + (s.city || 'BC');
-        const faxLabel = s.fax ? '📠 ' + s.fax : (s.phone ? '📞 ' + s.phone : '');
         const subSpec = (s.specialty ? s.specialty.split(':')[0] : s.category) || s.category;
 
         return `<div class="spec-card${isBest ? ' best' : ''}">
-            ${isBest ? '<div class="best-badge spec-rec">⭐ Recommended</div>' : ''}
+            ${isBest ? '<div class="best-badge spec-rec">Recommended</div>' : ''}
             <div class="scard-name spec-name">${s.name}</div>
             <div class="scard-sub spec-sub">${subSpec}</div>
-            ${s.interested ? '<div style="font-size:0.63rem;color:var(--muted);margin-bottom:0.35rem;">' + s.interested.substring(0, 80) + '</div>' : ''}
-            <div class="scard-meta spec-meta">
-              <span class="${isBest ? 'cg' : 'ca'}">${waitLabel}</span>
-              <span class="${isBest ? 'cg' : 'ca'}">${cityLabel}</span>
-              ${faxLabel ? '<span class="cm">' + faxLabel + '</span>' : ''}
-            </div>
-            ${s.hours ? '<div style="font-size:0.62rem;color:var(--muted);margin-top:0.25rem;">🕐 ' + s.hours + '</div>' : ''}
-            <button class="sel-btn ${isBest ? 'sel-best' : 'sel-std'}" onclick="selectDocByIndex(${i})">Select &amp; Send Referral →</button>
+            ${reasonsHtml(s, isBest, (document.getElementById('emrReason') || {}).value)}
+            <button class="sel-btn ${isBest ? 'sel-best' : 'sel-std'}" onclick="selectDocByIndex(${i})">Review referral</button>
           </div>`;
     }).join('');
 }
@@ -1258,13 +1690,13 @@ function renderMatchCards(matches, specialty) {
 function selectDocByIndex(i) {
     const s = _lastMatches[i];
     if (!s) return;
-    selectDocFromDir(s);
+    showConfirm(s, 'vResults');
 }
 
 function selectDocFromManual(i) {
     const s = _lastManualMatches[i];
     if (!s) return;
-    selectDocFromDir(s);
+    showConfirm(s, 'vManual');
 }
 
 
@@ -1282,10 +1714,10 @@ function selectDocFromDir(s) {
 
     const name = s.name || 'Specialist';
     const sub = (s.specialty ? s.specialty.split(':')[0] : s.category) || s.category || '';
-    const wait = s.wait || 'Contact clinic';
+    const wait = s.wait || 'Wait time not listed';
     const fax = s.fax || s.phone || 'See referral';
 
-    // Show step 3 "sending" briefly
+    // Stay on step 3 while "sending"
     setSteps(3);
     // Animate ss1/ss2 if they exist
     ['ss1', 'ss2'].forEach(id => {
@@ -1328,7 +1760,6 @@ function runMatch() {
 
     setTimeout(() => {
         const matches = findMatches(sp, reason);
-        setSteps(3);
         showView('vResults');
         renderMatchCards(matches, sp);
     }, 2200);
